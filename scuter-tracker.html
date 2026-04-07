@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>ScuterTrack Cluj</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --bg: #0a0c0f;
+    --surface: #111418;
+    --card: #161b22;
+    --border: #21262d;
+    --accent: #f97316;
+    --accent2: #fb923c;
+    --green: #22c55e;
+    --red: #ef4444;
+    --text: #e6edf3;
+    --muted: #7d8590;
+    --speed-glow: #f97316;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Rajdhani', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* HEADER */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+
+  .logo {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .logo span { color: var(--accent); }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    display: inline-block;
+    margin-right: 6px;
+    transition: all 0.3s;
+  }
+  .status-dot.active { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 1.5s infinite; }
+  .status-dot.waiting { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .status-label {
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: var(--muted);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* MAP */
+  #map {
+    flex: 1;
+    width: 100%;
+    z-index: 1;
+    position: relative;
+  }
+
+  /* Leaflet dark override */
+  .leaflet-tile { filter: brightness(0.75) saturate(0.8) hue-rotate(185deg); }
+
+  /* BOTTOM PANEL */
+  .bottom-panel {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 1000;
+  }
+
+  /* SPEEDOMETER */
+  .speed-section {
+    padding: 12px 16px 8px;
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+  }
+
+  .speed-main {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .speed-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 64px;
+    line-height: 1;
+    color: var(--accent);
+    text-shadow: 0 0 30px rgba(249,115,22,0.5), 0 0 60px rgba(249,115,22,0.2);
+    transition: all 0.3s;
+    min-width: 3ch;
+    text-align: right;
+  }
+
+  .speed-value.fast { color: var(--red); text-shadow: 0 0 30px rgba(239,68,68,0.6); }
+  .speed-value.slow { color: var(--green); text-shadow: 0 0 30px rgba(34,197,94,0.4); }
+
+  .speed-unit {
+    font-size: 16px;
+    color: var(--muted);
+    font-family: 'Share Tech Mono', monospace;
+    padding-bottom: 8px;
+  }
+
+  .speed-bar-container {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .speed-bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .speed-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--green), var(--accent), var(--red));
+    width: 0%;
+    transition: width 0.5s ease;
+  }
+
+  .speed-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  /* STATS ROW */
+  .stats-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    border-top: 1px solid var(--border);
+  }
+
+  .stat-item {
+    padding: 10px 8px;
+    text-align: center;
+    border-right: 1px solid var(--border);
+  }
+  .stat-item:last-child { border-right: none; }
+
+  .stat-value {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  .stat-label {
+    font-size: 9px;
+    color: var(--muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  /* CONTROLS */
+  .controls {
+    display: flex;
+    gap: 8px;
+    padding: 10px 16px 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn {
+    flex: 1;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: white;
+    opacity: 0;
+    transition: opacity 0.1s;
+  }
+  .btn:active::after { opacity: 0.1; }
+
+  .btn-start {
+    background: var(--accent);
+    color: #000;
+  }
+  .btn-start:hover { background: var(--accent2); }
+
+  .btn-stop {
+    background: var(--red);
+    color: #fff;
+    display: none;
+  }
+
+  .btn-clear {
+    background: var(--card);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    flex: 0.5;
+  }
+
+  .btn-center {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    flex: 0.5;
+  }
+
+  /* GPS accuracy badge */
+  .accuracy-badge {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    z-index: 500;
+    background: rgba(10,12,15,0.85);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    backdrop-filter: blur(4px);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 13px;
+    color: var(--text);
+    z-index: 9999;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Max speed flash */
+  @keyframes newmax {
+    0% { color: var(--accent); transform: scale(1.2); }
+    100% { color: var(--accent); transform: scale(1); }
+  }
+  .stat-value.flash { animation: newmax 0.4s ease; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Scuter<span>Track</span></div>
+  <div style="display:flex;align-items:center;gap:6px">
+    <div class="status-dot" id="statusDot"></div>
+    <span class="status-label" id="statusLabel">OFFLINE</span>
+  </div>
+</header>
+
+<div id="map">
+  <div class="accuracy-badge" id="accuracyBadge">📡 Aștept GPS...</div>
+</div>
+
+<div class="bottom-panel">
+  <div class="speed-section">
+    <div class="speed-main">
+      <div class="speed-value" id="speedValue">0</div>
+      <div class="speed-unit">km/h</div>
+    </div>
+    <div class="speed-bar-container">
+      <div class="speed-bar-track">
+        <div class="speed-bar-fill" id="speedBar"></div>
+      </div>
+      <div class="speed-meta">
+        <span>0</span><span>60</span><span>120+</span>
+      </div>
+      <div style="font-size:11px;color:var(--muted);font-family:'Share Tech Mono',monospace;margin-top:2px" id="headingLabel">↑ N/A</div>
+    </div>
+  </div>
+
+  <div class="stats-row">
+    <div class="stat-item">
+      <div class="stat-value" id="distValue">0.0</div>
+      <div class="stat-label">km parcursi</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="maxSpeedValue">0</div>
+      <div class="stat-label">max km/h</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="avgSpeedValue">0</div>
+      <div class="stat-label">med km/h</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-value" id="timeValue">0:00</div>
+      <div class="stat-label">timp</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-start" id="btnStart" onclick="startTracking()">▶ Pornește</button>
+    <button class="btn btn-stop" id="btnStop" onclick="stopTracking()">■ Oprește</button>
+    <button class="btn btn-center" id="btnCenter" onclick="centerMap()" title="Centrează">⊕</button>
+    <button class="btn btn-clear" onclick="clearTrack()" title="Șterge traseu">✕</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+window.addEventListener('load', function() {
+// ─── MAP INIT (centrat pe Cluj-Napoca) ───────────────────────────────────────
+const CLUJ_CENTER = [46.7712, 23.6236];
+
+const map = L.map('map', {
+  center: CLUJ_CENTER,
+  zoom: 14,
+  zoomControl: true,
+  attributionControl: false
+});
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19
+}).addTo(map);
+
+// Custom marker SVG
+function makeIcon(color = '#f97316') {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:20px;height:20px;background:${color};border:3px solid #fff;border-radius:50%;box-shadow:0 0 12px ${color}88;"></div>`,
+    iconSize: [20, 20],
+    iconAnchor: [10, 10]
+  });
+}
+
+// ─── STATE ───────────────────────────────────────────────────────────────────
+let isTracking = false;
+let watchId = null;
+let positions = [];         // array of LatLng
+let polyline = null;
+let marker = null;
+let startTime = null;
+let timerInterval = null;
+let speedHistory = [];
+let maxSpeed = 0;
+let totalDist = 0;          // km
+let lastPos = null;
+let followMode = true;
+
+// ─── GPS ─────────────────────────────────────────────────────────────────────
+function startTracking() {
+  if (!navigator.geolocation) {
+    toast('GPS nu este suportat pe acest dispozitiv!', 'red');
+    return;
+  }
+
+  document.getElementById('btnStart').style.display = 'none';
+  document.getElementById('btnStop').style.display = 'flex';
+  setStatus('waiting');
+
+  isTracking = true;
+  startTime = Date.now();
+  speedHistory = [];
+  maxSpeed = 0;
+  totalDist = 0;
+  lastPos = null;
+  positions = [];
+
+  // Polyline pentru traseu
+  polyline = L.polyline([], {
+    color: '#f97316',
+    weight: 4,
+    opacity: 0.9,
+    lineJoin: 'round'
+  }).addTo(map);
+
+  // Timer
+  timerInterval = setInterval(updateTimer, 1000);
+
+  // Start GPS watch
+  watchId = navigator.geolocation.watchPosition(
+    onPosition,
+    onGpsError,
+    {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 10000
+    }
+  );
+
+  toast('Tracking pornit — mișcă-te pentru GPS fix!');
+}
+
+function stopTracking() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  clearInterval(timerInterval);
+  isTracking = false;
+
+  document.getElementById('btnStart').style.display = 'flex';
+  document.getElementById('btnStop').style.display = 'none';
+  setStatus('offline');
+
+  document.getElementById('speedValue').textContent = '0';
+  document.getElementById('speedBar').style.width = '0%';
+  document.getElementById('headingLabel').textContent = '↑ N/A';
+
+  toast(`Oprit. Distanță: ${totalDist.toFixed(2)} km | Max: ${maxSpeed} km/h`);
+}
+
+function onPosition(pos) {
+  const { latitude, longitude, speed, heading, accuracy } = pos.coords;
+  const latlng = [latitude, longitude];
+
+  setStatus('active');
+
+  // Accuracy badge
+  document.getElementById('accuracyBadge').textContent =
+    `📡 ±${Math.round(accuracy)}m`;
+
+  // Speed (m/s → km/h)
+  let kmh = 0;
+  if (speed !== null && speed >= 0) {
+    kmh = Math.round(speed * 3.6);
+  }
+
+  // Display speed
+  const sv = document.getElementById('speedValue');
+  sv.textContent = kmh;
+  sv.className = 'speed-value' + (kmh > 80 ? ' fast' : kmh < 15 ? ' slow' : '');
+
+  // Speed bar (0–120 km/h range)
+  const pct = Math.min(100, (kmh / 120) * 100);
+  document.getElementById('speedBar').style.width = pct + '%';
+
+  // Heading
+  if (heading !== null) {
+    const dirs = ['N','NE','E','SE','S','SV','V','NV'];
+    const dir = dirs[Math.round(heading / 45) % 8];
+    document.getElementById('headingLabel').textContent = `↑ ${dir} (${Math.round(heading)}°)`;
+  }
+
+  // Max speed
+  if (kmh > maxSpeed) {
+    maxSpeed = kmh;
+    const el = document.getElementById('maxSpeedValue');
+    el.textContent = kmh;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+
+  // Avg speed
+  if (kmh > 2) speedHistory.push(kmh);
+  if (speedHistory.length > 0) {
+    const avg = Math.round(speedHistory.reduce((a,b) => a+b, 0) / speedHistory.length);
+    document.getElementById('avgSpeedValue').textContent = avg;
+  }
+
+  // Distance
+  if (lastPos) {
+    const d = haversine(lastPos[0], lastPos[1], latitude, longitude);
+    totalDist += d;
+    document.getElementById('distValue').textContent = totalDist.toFixed(2);
+  }
+  lastPos = [latitude, longitude];
+
+  // Polyline
+  positions.push(latlng);
+  if (polyline) polyline.setLatLngs(positions);
+
+  // Moving marker
+  if (!marker) {
+    marker = L.marker(latlng, { icon: makeIcon('#f97316') }).addTo(map);
+  } else {
+    marker.setLatLng(latlng);
+  }
+
+  // Follow mode
+  if (followMode) {
+    map.setView(latlng, map.getZoom(), { animate: true, duration: 0.5 });
+  }
+}
+
+function onGpsError(err) {
+  let msg = 'Eroare GPS';
+  if (err.code === 1) msg = 'Permisiune GPS refuzată!';
+  else if (err.code === 2) msg = 'GPS indisponibil';
+  else if (err.code === 3) msg = 'GPS timeout';
+  toast(msg, 'red');
+  setStatus('waiting');
+}
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+    Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function updateTimer() {
+  const elapsed = Math.floor((Date.now() - startTime) / 1000);
+  const m = Math.floor(elapsed / 60);
+  const s = elapsed % 60;
+  document.getElementById('timeValue').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+}
+
+function centerMap() {
+  followMode = true;
+  if (lastPos) map.setView(lastPos, 16);
+  else map.setView(CLUJ_CENTER, 14);
+}
+
+function clearTrack() {
+  if (polyline) { map.removeLayer(polyline); polyline = null; }
+  if (marker) { map.removeLayer(marker); marker = null; }
+  positions = [];
+  totalDist = 0; maxSpeed = 0; speedHistory = [];
+  lastPos = null;
+  document.getElementById('distValue').textContent = '0.0';
+  document.getElementById('maxSpeedValue').textContent = '0';
+  document.getElementById('avgSpeedValue').textContent = '0';
+  document.getElementById('timeValue').textContent = '0:00';
+  toast('Traseu șters');
+}
+
+function setStatus(state) {
+  const dot = document.getElementById('statusDot');
+  const label = document.getElementById('statusLabel');
+  dot.className = 'status-dot';
+  if (state === 'active') { dot.classList.add('active'); label.textContent = 'ACTIV'; label.style.color = '#22c55e'; }
+  else if (state === 'waiting') { dot.classList.add('waiting'); label.textContent = 'CAUTĂ GPS'; label.style.color = '#f97316'; }
+  else { label.textContent = 'OFFLINE'; label.style.color = ''; }
+}
+
+let toastTimer;
+function toast(msg, type) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = type === 'red' ? 'var(--red)' : 'var(--border)';
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+// Stop follow mode when user manually pans
+map.on('dragstart', () => { followMode = false; });
+
+// Expose to global for onclick handlers
+window.startTracking = startTracking;
+window.stopTracking = stopTracking;
+window.centerMap = centerMap;
+window.clearTrack = clearTrack;
+
+}); // end window.onload
+</script>
+</body>
+</html>
